@@ -1,55 +1,136 @@
 # AI Trading Research Agent
 
-An AI-agent-assisted research system for BTC/ETH price-action trading, built by a retail trader ([@Breeze9812](https://x.com/Breeze9812)) together with a personal AI agent (Muse).
+**A research discipline framework for systematic trading — built to stop fooling yourself.**
 
-This is a **research** system, not a signal seller and not an auto-trading product. Its whole point is discipline: most retail strategy research fails on lookahead bias, overfitting, and silent rule drift. This project is an attempt to build the opposite — a research pipeline where every idea has to survive preregistration, unseen-data adjudication, and a forward shadow ledger before it is believed.
+Most backtests lie. Not because the code is wrong, but because the process lets you
+peek, tweak, and re-test until noise looks like edge. This project is the opposite:
+an agent-orchestrated research pipeline where every hypothesis is registered before
+it is tested, judged only on data it has never seen, and promoted only after it
+survives forward shadow trading.
 
-## What I'm building
+Built by [Brooks Liu](https://brooksliu.pages.dev) — BTC/ETH perpetuals trader (5 years),
+founder of a 13,000+ member Mandarin trading community.
 
-A manager-agent research loop for short-term crypto markets:
+---
 
-1. **Market data layer** — public exchange data (OKX perpetuals: candles, funding, open interest, long/short ratios, order-flow aggregates) collected on a schedule, with gap detection and completeness checks. See [`examples/market_snapshot.py`](examples/market_snapshot.py).
-2. **Hypothesis layer** — trading ideas from price-action study are written down as falsifiable hypotheses *before* any test: what should happen, in what market context, and what result would kill the idea. Template: [`docs/PREREGISTRATION_TEMPLATE.md`](docs/PREREGISTRATION_TEMPLATE.md).
-3. **Backtest layer** — as-of replay only. No future information, no re-optimizing on the test segment, every variant registered and counted so the multiple-testing cost is visible. Guardrails: [`docs/BACKTEST_GUARDRAILS.md`](docs/BACKTEST_GUARDRAILS.md).
-4. **Forward shadow layer** — ideas that pass replay run in a paper shadow ledger on live data, with sequential stop-lines that kill a leg early when the forward evidence turns against it.
-5. **Fleet layer** — batch-shaped work (recomputations, audits, replays) is dispatched to a small fleet of cloud machines by a manager agent. The rule is *acceptance dispatches the next job*: a machine that finishes a verified job gets its next prepared job in the same round, and queue depth stays at least two. See [`examples/fleet_queue.py`](examples/fleet_queue.py).
-6. **Publishing layer** — daily market reads and research notes are published on X as [@Breeze9812](https://x.com/Breeze9812), written heat-first (start from the day's live argument, then adjudicate with data) with explicit invalidation levels and no return promises.
+## Why this exists
 
-## Why an agent, and why this shape
+Three failure modes kill systematic traders:
 
-A single trader cannot run hundreds of registered experiments, keep a forward ledger honest for months, and still read the market every day. The agent is the manager: it prepares experiment briefs, dispatches batch work to machines, verifies deliveries against the brief (reading the actual output, not the summary), keeps the ledger, and reports harvest in trades / kills / promotions / fixes — including "no harvest" weeks.
+1. **Look-ahead by iteration** — you "discover" a rule on the same data you test it on.
+2. **Multiple-testing inflation** — test 200 variants, report the best one, call it alpha.
+3. **Backtest-to-live gap** — fills, fees, funding, and latency quietly erase the edge.
 
-The human keeps three things: taste (which ideas are worth registering), judgment (kill / promote / repair calls), and risk (no live order is placed by this system).
+This framework attacks all three at the process level, not the strategy level.
+The strategies themselves are private. The discipline is the product.
 
-## What I want to build with Grok
+## The adjudication pipeline
 
-- **Grok Build as a second coding agent** for the research tooling: data collectors, replay harnesses, ledger checks — with the same acceptance discipline (verified diffs, not vibes).
-- **Grok API + real-time X search** for market-event reasoning: when a market-moving post or news event lands, pull the live X context, classify the event's likely transmission path (funding, open interest, liquidation risk), and attach it to the day's market read as a checkable note.
-- **Early-model feedback**: this system is a good stress test for agent reliability — long-running ledgers, strict no-lookahead rules, and acceptance checks that catch silent drift. I can give concrete, reproducible feedback on where a coding agent breaks research discipline.
+```mermaid
+flowchart LR
+    A[Hypothesis] --> B[Preregistration<br/>frozen spec + gates]
+    B --> C[In-sample<br/>development]
+    C --> D{Unseen-data<br/>adjudication}
+    D -- fail --> E[Kill ledger<br/>recorded, not hidden]
+    D -- pass --> F[Forward shadow<br/>ledger, live data]
+    F --> G{Promotion<br/>gates}
+    G -- fail --> E
+    G -- pass --> H[Supervised pilot]
+    H --> I[Live, risk-capped]
+```
 
-Plan in detail: [`docs/GROK_BUILD_PLAN.md`](docs/GROK_BUILD_PLAN.md).
+Every stage has a frozen pass/fail gate written **before** the stage runs.
+Gates do not move after results are seen. A failed hypothesis is recorded in the
+kill ledger with the same care as a promoted one — the kill rate is a feature.
 
-## Guardrails (non-negotiable)
+## Core principles
 
-- No lookahead: a test may only use information available at the decision time.
-- No silent re-optimization on unseen data; contamination is registered, not hidden.
-- Every variant counts, including abandoned ones.
-- Screening passes are not evidence; only forward / unseen-data adjudication promotes an idea.
-- No performance claims in this repo. Numbers that matter live in the private forward ledger and are reported with their sample sizes.
+### 1. Preregistration
+Before any test: hypothesis, universe, timeframe, cost model, sample split, and
+acceptance gates are written down and timestamped. If it wasn't registered,
+it doesn't count.
 
-## Repo map
+### 2. Unseen-data adjudication
+Development data and adjudication data are disjoint. A strategy is judged on
+out-of-sample and forward data only. In-sample performance is treated as a
+sanity check, never as evidence.
 
-| Path | What it is |
-|---|---|
-| `examples/market_snapshot.py` | Public-data market snapshot (OKX public endpoints, no keys) with retries |
-| `examples/fleet_queue.py` | Minimal fleet queue manager: queue-depth rule + acceptance-dispatches-next-job |
-| `docs/PREREGISTRATION_TEMPLATE.md` | The preregistration template every experiment fills in before testing |
-| `docs/BACKTEST_GUARDRAILS.md` | The anti-lookahead / anti-overfitting checklist |
-| `docs/GROK_BUILD_PLAN.md` | What I plan to build with Grok Build + the Grok API |
+### 3. Multiple-testing control
+Every variant tested is counted. Significance is assessed against the number of
+trials actually run — including the ones that failed — not the one that survived.
+Effective sample size accounts for trade overlap and regime clustering.
 
-## Links
+### 4. Forward shadow ledger
+Candidates that pass adjudication trade on live data with simulated fills in a
+shadow ledger: real prices, real funding, realistic fees and slippage, zero capital
+at risk. Promotion requires shadow performance, not backtest performance.
 
-- X: [@Breeze9812](https://x.com/Breeze9812) — daily market reads, research notes
-- GitHub: [liufan6](https://github.com/liufan6)
+### 5. Cost-first accounting
+Fees, funding, spread, and slippage are modeled before any edge claim.
+A strategy that only works at zero cost is recorded as what it is: no edge.
 
-*Research only. Nothing here is financial advice.*
+### 6. Failure-first repair
+When a registered problem is found — a data leak, a fill-model error, a regime
+blind spot — advancement stops until it is fixed and re-adjudicated.
+Activity is not progress; accepted fixes are.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph Research["Research layer (agent-orchestrated)"]
+        R1[Hypothesis registry]
+        R2[Experiment ledger]
+        R3[Adjudication reports]
+    end
+    subgraph Engine["Evaluation engine"]
+        E1[Event-aligned backtester]
+        E2[Cost & fill model]
+        E3[Walk-forward splitter]
+    end
+    subgraph Forward["Forward layer"]
+        F1[Shadow ledger]
+        F2[Risk monitor]
+        F3[Kill switch]
+    end
+    R1 --> E1 --> E2 --> E3 --> R3
+    R3 --> F1 --> F2 --> F3
+    R2 -.records every trial.-> R1
+    R2 -.records every outcome.-> R3
+```
+
+- **Event-aligned backtesting** — decisions use only information available at
+  decision time; bar-close and intrabar logic are never mixed.
+- **Agent orchestration** — AI agents draft hypotheses, run registered
+  experiments, and write adjudication reports; a human owns gates, risk, and
+  promotion decisions. Models propose, evidence disposes.
+- **Reproducibility** — every experiment is re-runnable from its registration:
+  data snapshot, code version, and parameters are pinned.
+
+## What is *not* in this repo
+
+Strategy logic, signal parameters, thresholds, position sizing, and live
+configuration are private by design. This repository documents the research
+methodology and evaluation discipline — the part that transfers across markets
+and survives regime change.
+
+No returns are claimed here. Any performance figure that cannot be traced to a
+preregistered, unseen-data adjudication does not belong in a README.
+
+## Sample output
+
+- [AI finance evaluation sample (PDF)](https://brooksliu.pages.dev/samples/ai-finance-eval-sample.pdf)
+- [China market research sample (PDF)](https://brooksliu.pages.dev/samples/china-market-research-sample.pdf)
+
+## About the author
+
+Brooks Liu — Hong Kong based. 5 years trading BTC/ETH perpetuals, founder of a
+13,000+ member Mandarin trading community, BA Marketing (Qingdao), master's
+coursework completed (Shanghai). Research focus: price action, market structure,
+and the statistics of not fooling yourself.
+
+- Website: https://brooksliu.pages.dev
+- X: [@Breeze9812](https://x.com/Breeze9812)
+- Email: bfab9812@gmail.com
+
+*Remote work, in compliance with applicable local laws.*
